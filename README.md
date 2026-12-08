@@ -1,6 +1,6 @@
 # WindowBar
 
-WindowBar 为 macOS 提供 Windows 风格的任务栏。每个窗口以图标和标题独立显示，支持拖动排序、多显示器和消息提醒。
+WindowBar 为 macOS 提供 Windows 风格的任务栏。
 
 ## 编译
 
