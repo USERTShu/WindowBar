@@ -88,6 +88,7 @@ enum Windows {
 
     static func read(apps: [NSRunningApplication], frontPID: pid_t?, displays: [Display], previous: [WindowEntry]) -> [WindowEntry] {
         var result: [WindowEntry] = []
+        lazy var floating = VisibleWindows(level: Int(CGWindowLevelForKey(.floatingWindow)))
         for app in apps where app.activationPolicy == .regular && !app.isTerminated {
             let pid = app.processIdentifier
             let chrome = ["com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev",
@@ -110,6 +111,20 @@ enum Windows {
                 if isFeishuWatermark(bundleID: app.bundleIdentifier, title: title) { continue }
                 let minimized = attribute(window, kAXMinimizedAttribute) as? Bool ?? false
                 let isFocused = focused.map { CFEqual($0, window) } ?? false
+                let lastScreen = previous.first { $0.app.processIdentifier == pid && CFEqual($0.element, window) }?.displayID
+                let keepScreen = minimized && displays.contains { $0.id == lastScreen }
+                let bounds = keepScreen ? nil : frame(of: window)
+                // AppKit hosts the Caps Lock indicator inside the typing app as a
+                // small untitled floating AXDialog, even when the app is Chrome.
+                if role == kAXWindowRole, subrole == kAXDialogSubrole, title?.isEmpty != false,
+                   !minimized, !isFocused, let bounds, bounds.width <= 128, bounds.height <= 96,
+                   floating.contains(pid: pid, frame: bounds),
+                   attribute(window, kAXModalAttribute) as? Bool != true,
+                   attribute(window, kAXMainAttribute) as? Bool != true,
+                   attribute(window, kAXDocumentAttribute) == nil,
+                   control(window, kAXCloseButtonAttribute) == nil,
+                   control(window, kAXDefaultButtonAttribute) == nil,
+                   control(window, kAXCancelButtonAttribute) == nil { continue }
                 if chrome && !isChromeWindow(role: role, subrole: subrole,
                     interactive: minimized || isFocused || control(window, kAXCloseButtonAttribute) != nil ||
                         control(window, kAXMinimizeButtonAttribute) != nil || attribute(window, "AXFullScreen") as? Bool == true ||
@@ -123,9 +138,6 @@ enum Windows {
                         hasTitleOrDocument: identified, hasWindowControls: controls, minimized: minimized,
                         fullScreen: attribute(window, "AXFullScreen") as? Bool ?? false) else { continue }
                 }
-                let lastScreen = previous.first { $0.app.processIdentifier == pid && CFEqual($0.element, window) }?.displayID
-                let keepScreen = minimized && displays.contains { $0.id == lastScreen }
-                let bounds = keepScreen ? nil : frame(of: window)
                 let screen = keepScreen ? lastScreen : Display.owner(of: bounds, among: displays, previous: lastScreen)
                 result.append(WindowEntry(app: app, element: window,
                     title: title.flatMap { $0.isEmpty ? nil : $0 } ?? app.localizedName ?? "窗口",

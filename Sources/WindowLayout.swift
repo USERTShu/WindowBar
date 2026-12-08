@@ -6,11 +6,11 @@ import ApplicationServices
 struct VisibleWindows {
     private var frames: [pid_t: [CGRect]] = [:]
 
-    init() {
+    init(level: Int = 0) {
         let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
         for row in rows {
-            guard row[kCGWindowLayer as String] as? Int == 0,
+            guard row[kCGWindowLayer as String] as? Int == level,
                   let pid = row[kCGWindowOwnerPID as String] as? Int32,
                   let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
@@ -25,8 +25,8 @@ struct VisibleWindows {
         })
     }
 
-    func contains(_ entry: WindowEntry, frame: CGRect) -> Bool {
-        frames[entry.app.processIdentifier]?.contains { WindowLayout.sameFrame($0, frame) } == true
+    func contains(pid: pid_t, frame: CGRect) -> Bool {
+        frames[pid]?.contains { WindowLayout.sameFrame($0, frame) } == true
     }
 }
 
@@ -84,7 +84,7 @@ final class WindowLayout {
                             adjustments[window] = Adjustment(original: saved.original, fitted: frame,
                                                              limit: saved.limit, display: screen.id)
                         }
-                        if frame.maxY > saved.limit + 1 && visible.contains(entry, frame: frame) {
+                        if frame.maxY > saved.limit + 1 && visible.contains(pid: entry.app.processIdentifier, frame: frame) {
                             blocked.insert(screen.id)
                         }
                         continue
@@ -98,7 +98,7 @@ final class WindowLayout {
             }
             guard let screen = screens.first(where: { $0.id == entry.displayID }),
                   let target = Self.fittedFrame(frame, on: screen),
-                  visible.contains(entry, frame: frame) else { continue }
+                  visible.contains(pid: entry.app.processIdentifier, frame: frame) else { continue }
             if Windows.attribute(window, "AXFullScreen") as? Bool == true { continue }
             // Recheck after enumeration so a drag or a Space change isn't
             // overwritten by a frame observed earlier in the scan.
